@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#050816" />
+  <title>Змейка</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; background: #050816; color: #e5e7eb; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; overflow: hidden; }
+    canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; display: block; }
+
+    .hud { position: fixed; inset: 0; pointer-events: none; }
+    .top {
+      position: absolute;
+      top: env(safe-area-inset-top);
+      left: env(safe-area-inset-left);
+      right: env(safe-area-inset-right);
+      padding: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .pill {
+      background: rgba(0,0,0,.35);
+      border: 1px solid rgba(255,255,255,.10);
+      backdrop-filter: blur(8px);
+      border-radius: 999px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      gap: 10px;
+      align-items: center;
+      box-shadow: 0 10px 25px rgba(0,0,0,.35);
+    }
+    .pause {
+      pointer-events: auto;
+      border: 1px solid rgba(255,255,255,.14);
+      background: rgba(0,0,0,.35);
+      backdrop-filter: blur(10px);
+      color: #e5e7eb;
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-weight: 800;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      box-shadow: 0 10px 25px rgba(0,0,0,.35);
+    }
+    .pause:active { transform: translateY(1px); }
+    .hidden { display: none !important; }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      background: rgba(0,0,0,.55);
+      backdrop-filter: blur(10px);
+    }
+    .card {
+      width: min(420px, 100%);
+      border-radius: 22px;
+      background: rgba(17,24,39,.90);
+      border: 1px solid rgba(255,255,255,.10);
+      box-shadow: 0 30px 80px rgba(0,0,0,.55);
+      padding: 16px;
+      display: grid;
+      gap: 10px;
+    }
+    .title { font-size: 20px; font-weight: 900; margin: 2px 2px 6px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      flex: 1;
+      min-width: 140px;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.06);
+      color: #e5e7eb;
+      border-radius: 16px;
+      padding: 14px;
+      font-weight: 850;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .btn.primary { background: rgba(99,102,241,.26); border-color: rgba(99,102,241,.50); }
+    .btn.danger { background: rgba(239,68,68,.20); border-color: rgba(239,68,68,.40); }
+    .btn:active { transform: translateY(1px); }
+    .statline { display: flex; justify-content: space-between; gap: 10px; color: rgba(229,231,235,.85); font-size: 13px; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <canvas id="board"></canvas>
+
+  <div class="hud">
+    <div class="top">
+      <div class="pill">
+        <span>Счёт: <b id="score">0</b></span>
+        <span>Рекорд: <b id="best">0</b></span>
+      </div>
+      <button id="pauseBtn" class="pause hidden">⏸</button>
+    </div>
+  </div>
+
+  <div id="menu" class="overlay">
+    <div class="card">
+      <div class="title">Змейка</div>
+      <div class="statline">
+        <span>Рекорд</span><b id="bestMenu">0</b>
+      </div>
+      <button id="start" class="btn primary">Старт</button>
+      <div class="row">
+        <button id="speed" class="btn">Скорость</button>
+        <button id="resetBest" class="btn danger">Сброс</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pauseMenu" class="overlay hidden">
+    <div class="card">
+      <div id="pauseTitle" class="title">Пауза</div>
+      <div class="statline">
+        <span>Счёт</span><b id="scorePause">0</b>
+      </div>
+      <div class="statline">
+        <span>Рекорд</span><b id="bestPause">0</b>
+      </div>
+      <button id="resume" class="btn primary">Продолжить</button>
+      <div class="row">
+        <button id="speed2" class="btn">Скорость</button>
+        <button id="restart" class="btn danger">Заново</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById("board");
+  const ctx = canvas.getContext("2d", { alpha: false });
+
+  const menu = document.getElementById("menu");
+  const pauseMenu = document.getElementById("pauseMenu");
+
+  const pauseBtn = document.getElementById("pauseBtn");
+  const startBtn = document.getElementById("start");
+  const resumeBtn = document.getElementById("resume");
+  const restartBtn = document.getElementById("restart");
+
+  const speedBtn = document.getElementById("speed");
+  const speedBtn2 = document.getElementById("speed2");
+  const resetBestBtn = document.getElementById("resetBest");
+
+  const scoreEl = document.getElementById("score");
+  const bestEl = document.getElementById("best");
+  const bestMenuEl = document.getElementById("bestMenu");
+  const scorePauseEl = document.getElementById("scorePause");
+  const bestPauseEl = document.getElementById("bestPause");
+  const pauseTitleEl = document.getElementById("pauseTitle");
+
+  const BEST_KEY = "snake_best_simple";
+
+  const SPEEDS = [
+    { label: "Медл", ms: 150 },
+    { label: "Норм", ms: 125 },
+    { label: "Быстр", ms: 100 },
+  ];
+  let speedIndex = 1;
+
+  let GRID = 22, CELL = 16, SIZE = 352;
+
+  let snake = [];
+  let dir = "R";
+  let nextDir = "R";
+  let food = { x: 0, y: 0 };
+
+  let score = 0;
+  let best = Number(localStorage.getItem(BEST_KEY) || "0");
+
+  let running = false;
+  let paused = false;
+  let over = false;
+  let timerId = null;
+
+  let touchStart = null;
+
+  function resize() {
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    canvas.style.width = "100vw";
+    canvas.style.height = "100vh";
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+
+    const minSide = Math.min(canvas.width, canvas.height);
+    GRID = Math.max(18, Math.min(30, Math.floor(minSide / (22 * dpr))));
+    CELL = Math.floor(minSide / GRID);
+    SIZE = CELL * GRID;
+
+    draw();
+  }
+
+  function offset() {
+    return { ox: Math.floor((canvas.width - SIZE) / 2), oy: Math.floor((canvas.height - SIZE) / 2) };
+  }
+
+  function syncUI() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(best);
+    bestMenuEl.textContent = String(best);
+    scorePauseEl.textContent = String(score);
+    bestPauseEl.textContent = String(best);
+    const t = SPEEDS[speedIndex].label;
+    speedBtn.textContent = "Скорость: " + t;
+    speedBtn2.textContent = "Скорость: " + t;
+  }
+
+  function setBest(v) {
+    best = v;
+    localStorage.setItem(BEST_KEY, String(v));
+    syncUI();
+  }
+
+  function resetGame() {
+    score = 0;
+    dir = "R";
+    nextDir = "R";
+    paused = false;
+    over = false;
+
+    const x = Math.floor(GRID / 2);
+    const y = Math.floor(GRID / 2);
+    snake = [{ x: x - 2, y }, { x: x - 1, y }, { x, y }];
+
+    placeFood();
+    syncUI();
+    draw();
+  }
+
+  function placeFood() {
+    const used = new Set(snake.map(p => p.x + "," + p.y));
+    do {
+      food.x = Math.floor(Math.random() * GRID);
+      food.y = Math.floor(Math.random() * GRID);
+    } while (used.has(food.x + "," + food.y));
+  }
+
+  function isOpposite(a, b) {
+    return (a === "U" && b === "D") || (a === "D" && b === "U") || (a === "L" && b === "R") || (a === "R" && b === "L");
+  }
+
+  function setDir(d) {
+    if (!running || paused || over) return;
+    if (isOpposite(dir, d)) return;
+    nextDir = d;
+  }
+
+  function schedule() {
+    clearInterval(timerId);
+    timerId = setInterval(tick, SPEEDS[speedIndex].ms);
+  }
+
+  function start() {
+    menu.classList.add("hidden");
+    pauseMenu.classList.add("hidden");
+    pauseBtn.classList.remove("hidden");
+
+    running = true;
+    paused = false;
+    over = false;
+
+    resetGame();
+    schedule();
+  }
+
+  function openPause(title) {
+    paused = true;
+    pauseTitleEl.textContent = title || "Пауза";
+    pauseMenu.classList.remove("hidden");
+    draw();
+  }
+
+  function closePause() {
+    pauseMenu.classList.add("hidden");
+    paused = false;
+    draw();
+  }
+
+  function togglePause() {
+    if (!running) return;
+    if (pauseMenu.classList.contains("hidden")) openPause("Пауза");
+    else closePause();
+  }
+
+  function restart() {
+    pauseMenu.classList.add("hidden");
+    running = true;
+    paused = false;
+    over = false;
+    resetGame();
+    schedule();
+  }
+
+  function gameOver() {
+    clearInterval(timerId);
+    timerId = null;
+    over = true;
+    openPause("Конец");
+  }
+
+  function tick() {
+    if (!running || paused || over) return;
+
+    dir = nextDir;
+    const h = snake[snake.length - 1];
+    const n = { x: h.x, y: h.y };
+
+    if (dir === "U") n.y--;
+    else if (dir === "D") n.y++;
+    else if (dir === "L") n.x--;
+    else n.x++;
+
+    if (n.x < 0 || n.x >= GRID || n.y < 0 || n.y >= GRID) return gameOver();
+
+    for (let i = 0; i < snake.length; i++) {
+      if (snake[i].x === n.x && snake[i].y === n.y) return gameOver();
+    }
+
+    snake.push(n);
+
+    if (n.x === food.x && n.y === food.y) {
+      score++;
+      if (score > best) setBest(score);
+      placeFood();
+    } else {
+      snake.shift();
+    }
+
+    syncUI();
+    draw();
+  }
+
+  function draw() {
+    ctx.fillStyle = "#050816";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const { ox, oy } = offset();
+
+    ctx.fillStyle = "rgba(255,255,255,0.04)";
+    roundRect(ox, oy, SIZE, SIZE, Math.max(16, Math.floor(CELL * 0.6)));
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(255,255,255,0.04)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= GRID; i++) {
+      const p = i * CELL;
+      ctx.beginPath();
+      ctx.moveTo(ox + p, oy);
+      ctx.lineTo(ox + p, oy + SIZE);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(ox, oy + p);
+      ctx.lineTo(ox + SIZE, oy + p);
+      ctx.stroke();
+    }
+
+    drawFood(ox, oy);
+    drawSnake(ox, oy);
+
+    if (!menu.classList.contains("hidden") || paused || over) {
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  function drawSnake(ox, oy) {
+    const pts = snake.map(p => ({
+      x: ox + p.x * CELL + CELL / 2,
+      y: oy + p.y * CELL + CELL / 2,
+    }));
+
+    const tube = Math.max(10, Math.floor(CELL * 0.70));
+
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    ctx.strokeStyle = "rgba(0,0,0,0.25)";
+    ctx.lineWidth = tube + 6;
+    stroke(pts);
+
+    const t = ctx.createLinearGradient(pts[0].x, pts[0].y, pts[pts.length - 1].x, pts[pts.length - 1].y);
+    t.addColorStop(0, "rgba(34,197,94,0.55)");
+    t.addColorStop(0.6, "rgba(96,165,250,0.90)");
+    t.addColorStop(1, "rgba(167,139,250,0.98)");
+    ctx.strokeStyle = t;
+    ctx.lineWidth = tube;
+    stroke(pts);
+
+    const head = pts[pts.length - 1];
+    const r = Math.max(6, Math.floor(tube * 0.55));
+    ctx.fillStyle = "rgba(167,139,250,0.95)";
+    circle(head.x, head.y, r);
+    ctx.fill();
+  }
+
+  function stroke(pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+  }
+
+  function drawFood(ox, oy) {
+    const x = ox + food.x * CELL + CELL / 2;
+    const y = oy + food.y * CELL + CELL / 2;
+    const r = Math.max(6, Math.floor(CELL * 0.28));
+    const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, r * 0.2, x, y, r * 1.6);
+    g.addColorStop(0, "rgba(255,255,255,0.25)");
+    g.addColorStop(0.45, "rgba(251,191,36,0.98)");
+    g.addColorStop(1, "rgba(245,158,11,0.72)");
+    ctx.fillStyle = g;
+    circle(x, y, r);
+    ctx.fill();
+  }
+
+  function roundRect(x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function circle(x, y, r) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.closePath();
+  }
+
+  function getPoint(e) {
+    if (e.touches && e.touches[0]) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    if (e.changedTouches && e.changedTouches[0]) return { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY };
+    return { x: e.clientX, y: e.clientY };
+  }
+
+  canvas.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    touchStart = getPoint(e);
+  }, { passive: false });
+
+  canvas.addEventListener("touchend", (e) => {
+    e.preventDefault();
+    if (!touchStart) return;
+
+    const end = getPoint(e);
+    const dx = end.x - touchStart.x;
+    const dy = end.y - touchStart.y;
+    touchStart = null;
+
+    const ax = Math.abs(dx);
+    const ay = Math.abs(dy);
+
+    if (ax < 14 && ay < 14) {
+      if (menu.classList.contains("hidden")) togglePause();
+      return;
+    }
+
+    if (ax > ay) setDir(dx > 0 ? "R" : "L");
+    else setDir(dy > 0 ? "D" : "U");
+  }, { passive: false });
+
+  startBtn.addEventListener("click", start);
+  pauseBtn.addEventListener("click", togglePause);
+
+  resumeBtn.addEventListener("click", () => {
+    if (over) return restart();
+    closePause();
+  });
+
+  restartBtn.addEventListener("click", restart);
+
+  function cycleSpeed() {
+    speedIndex = (speedIndex + 1) % SPEEDS.length;
+    syncUI();
+    if (running) schedule();
+  }
+  speedBtn.addEventListener("click", cycleSpeed);
+  speedBtn2.addEventListener("click", cycleSpeed);
+
+  resetBestBtn.addEventListener("click", () => setBest(0));
+
+  window.addEventListener("resize", resize);
+
+  bestEl.textContent = String(best);
+  resize();
+  syncUI();
+  resetGame();
+})();
+</script>
+</body>
+</html>
